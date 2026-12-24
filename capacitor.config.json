@@ -1,0 +1,26 @@
+{
+  "appId": "com.familytracker.app",
+  "appName": "FAMILY TRACKER",
+  "webDir": "dist",
+  "backgroundColor": "#070D19",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#070D19",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "BackgroundGeolocation": {
+      "backgroundTitle": "FAMILY TRACKER · Sharing Live",
+      "backgroundMessage": "Your location is actively shared with your approved family circle."
+    },
+    "FirebaseAuthentication": {
+      "skipNativeAuth": false,
+      "providers": ["google.com"]
+    }
+  }
+}
