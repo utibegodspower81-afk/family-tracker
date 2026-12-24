@@ -115,13 +115,13 @@ export function AndroidAppDownloadButton({
           <div className="rounded-xl bg-[#281E0B] border border-[#F59E0B]/45 p-4 space-y-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-[#FDE68A]">
               <AlertCircle className="w-4 h-4 text-[#F59E0B] shrink-0" />
-              First signed APK not published yet
+              APK release not linked yet
             </div>
             <p className="text-xs text-[#FDE68A]/85 leading-relaxed">
-              The Capacitor Android wrapper and automated signing workflow are ready in this
-              project. Once the app owner tags a release and adds the direct HTTPS download link
-              (<span className="font-mono">VITE_ANDROID_APK_URL</span>), the download button
-              activates here automatically.
+              The Android build workflow is ready—no signing keystore or version tag needed. Push
+              this app to a public GitHub repo to auto-build <span className="font-mono">family-tracker.apk</span>,
+              then set its HTTPS release link in <span className="font-mono">VITE_ANDROID_APK_URL</span>{' '}
+              to turn on the download button here.
             </p>
             <button
               type="button"
