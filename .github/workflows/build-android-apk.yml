@@ -1,18 +1,24 @@
-name: Build Signed Android APK
+name: Build & Publish Android APK
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Version label (e.g. 1.0.0)'
+        description: 'Optional version label (e.g. 1.0.1)'
         required: false
-        default: '1.0.0'
+        default: ''
 
 permissions:
   contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-apk:
@@ -21,45 +27,66 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Bun (matches project bun.lock)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Node.js 22 (for Capacitor CLI)
         uses: actions/setup-node@v4
         with:
           node-version: '22'
 
-      - name: Setup Java 21
+      - name: Setup Java 21 (required by Capacitor 7)
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
 
       - name: Install web dependencies
-        run: npm ci
+        run: bun install --frozen-lockfile || bun install
 
       - name: Build production web app bundle
         env:
           VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
-          VITE_ANDROID_APK_URL: ${{ secrets.VITE_ANDROID_APK_URL }}
-          VITE_ANDROID_APK_VERSION: ${{ github.event.inputs.release_version || github.ref_name }}
-        run: npm run build
-
-      - name: Install Capacitor Android tooling (build-time only)
+          VITE_ANDROID_APK_URL: ${{ secrets.VITE_ANDROID_APK_URL || format('https://github.com/{0}/releases/latest/download/family-tracker.apk', github.repository) }}
+          VITE_ANDROID_APK_VERSION: ${{ github.event.inputs.release_version || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || 'latest' }}
         run: |
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android \
-            @capacitor-community/background-geolocation \
-            @capacitor-firebase/authentication
+          if [ -z "${VITE_GOOGLE_MAPS_API_KEY:-}" ]; then
+            echo "::notice::VITE_GOOGLE_MAPS_API_KEY secret is not set. The APK Live Map will show coordinate links until you add it."
+          fi
+          bun run build
+          # Keep uploaded debug attachments out of the mobile APK
+          rm -rf dist/assets/aistudio
 
-      - name: Generate native Android project and sync web bundle
+      - name: Install pinned Capacitor 7 Android tooling
+        env:
+          HAS_GOOGLE_SERVICES: ${{ secrets.GOOGLE_SERVICES_JSON != '' }}
+        run: |
+          npm install --no-save --legacy-peer-deps \
+            @capacitor/core@7 \
+            @capacitor/cli@7 \
+            @capacitor/android@7 \
+            @capacitor-community/background-geolocation@1
+          if [ "$HAS_GOOGLE_SERVICES" = "true" ]; then
+            npm install --no-save --legacy-peer-deps @capacitor-firebase/authentication@7
+          else
+            echo "::notice::GOOGLE_SERVICES_JSON not set — skipping native Google Sign-In plugin for zero-secrets build."
+          fi
+
+      - name: Generate Capacitor Android project and sync dist/
         run: |
           rm -rf android
           npx cap add android
           npx cap sync android
 
-      - name: Copy Firebase Android config if supplied via secret
-        if: env.GOOGLE_SERVICES_JSON != ''
+      - name: Copy Firebase Android config if secret is provided
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          echo "$GOOGLE_SERVICES_JSON" | base64 --decode > android/app/google-services.json
+          if [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+            echo "$GOOGLE_SERVICES_JSON" | tr -d '[:space:]' | base64 --decode > android/app/google-services.json
+          fi
 
       - name: Inject Android 14/15 background location permissions
         run: |
@@ -70,6 +97,8 @@ jobs:
           text = manifest_path.read_text(encoding="utf-8")
 
           perms = [
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
               "android.permission.ACCESS_FINE_LOCATION",
               "android.permission.ACCESS_COARSE_LOCATION",
               "android.permission.ACCESS_BACKGROUND_LOCATION",
@@ -90,7 +119,7 @@ jobs:
                   1,
               )
 
-          if "foregroundServiceType=\"location\"" not in text:
+          if 'foregroundServiceType="location"' not in text:
               service_xml = (
                   '        <service\n'
                   '            android:name="com.equimaps.capacitor_background_geolocation.BackgroundGeolocationService"\n'
@@ -102,16 +131,18 @@ jobs:
           manifest_path.write_text(text, encoding="utf-8")
           PYEOF
 
-      - name: Configure release signing keystore
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
+      - name: Configure optional release signing keystore
+        id: signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
-          cat << 'EOF' >> android/app/build.gradle
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > android/app/release.keystore
+            if [ -f android/app/build.gradle ]; then
+              cat << 'EOF' >> android/app/build.gradle
 
           android {
               signingConfigs {
@@ -130,31 +161,61 @@ jobs:
               }
           }
           EOF
+              echo "mode=release" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning::android/app/build.gradle not found; building debug APK instead."
+              echo "mode=debug" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "::notice::Signing secrets not set — building installable debug APK (zero-secrets mode)."
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Compile Android APK
         env:
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x android/gradlew
-          if [ -f android/app/release.keystore ]; then
-            android/gradlew -p android assembleRelease
+          if [ "$SIGNING_MODE" = "release" ]; then
+            android/gradlew -p android assembleRelease --no-daemon
             cp android/app/build/outputs/apk/release/app-release.apk family-tracker.apk
           else
-            android/gradlew -p android assembleDebug
+            android/gradlew -p android assembleDebug --no-daemon
             cp android/app/build/outputs/apk/debug/app-debug.apk family-tracker.apk
           fi
+          ls -lh family-tracker.apk
 
-      - name: Publish signed APK artifact
+      - name: Upload APK workflow artifact backup
         uses: actions/upload-artifact@v4
         with:
           name: family-tracker-android-apk
           path: family-tracker.apk
+          retention-days: 30
 
-      - name: Attach APK to GitHub Release on version tags
+      - name: Publish tagged release APK (v* tags)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: family-tracker.apk
+          make_latest: 'true'
           generate_release_notes: true
+
+      - name: Publish rolling Latest release APK (main branch / manual run)
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: FAMILY TRACKER — Latest Android APK
+          make_latest: 'true'
+          generate_release_notes: false
+          body: |
+            Direct Android APK build (${{ steps.signing.outputs.mode }}-signed) generated automatically from `main`.
+
+            **Install on Android (10+):**
+            1. Download **`family-tracker.apk`** below.
+            2. Allow installs from your browser when prompted.
+            3. Open FAMILY TRACKER, sign in, and set Location permission to **Allow all the time**.
+          files: family-tracker.apk

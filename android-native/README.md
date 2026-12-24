@@ -1,96 +1,61 @@
-# FAMILY TRACKER — Direct Android APK Setup Guide
+# FAMILY TRACKER — Phone-Only Android APK Guide
 
-This project is wired to run as **both**:
-1. **Web App & PWA** (desktop, Android browser, and iPhone/iPad via Safari → *Add to Home Screen*)
-2. **Native Android APK** (Capacitor wrapper with a foreground-service background location tracker, distributed directly over HTTPS—no Google Play Store required)
+This project automatically builds and publishes a direct-download **`family-tracker.apk`** on GitHub whenever you push to **`main`**—with **zero secrets, zero keystore setup, and no computer required** for your first working build.
 
-Both versions share your existing **Firebase Starter Tier** project (`hardy-axe-j9v0l`). No Cloud Functions or Blaze billing upgrade are required.
+Both versions share your existing **Firebase Starter Tier** database (`hardy-axe-j9v0l`). No Cloud Functions or Blaze billing upgrade are needed.
 
 ---
 
-## Why the APK is built in GitHub Actions (not inside this web sandbox)
+## Quick Start (Phone Only — 3 Steps)
 
-Compiling a real, signed Android `.apk` requires Java, the Android SDK, Gradle, and a private signing keystore. Those tools are not included in a browser-based web sandbox. Pushing this repo to GitHub lets **GitHub Actions** build the real signed `.apk` for free and host it at a permanent HTTPS link.
+### 1. Push to a Public GitHub Repository
+Tap the **GitHub** button in AI Studio and push to a **Public** repository so family members can download directly without signing into GitHub.
 
----
+### 2. Wait for the Automatic Build (~3–5 minutes)
+Pushing to **`main`** automatically starts **Actions → Build & Publish Android APK**:
+- Uses Bun (matching `bun.lock`) so dependency installs succeed cleanly.
+- Strips stray studio screenshots before syncing into Android.
+- Builds a pinned **Capacitor 7** Android wrapper (Java 21) with Android 14/15 background location permissions.
+- Publishes **`family-tracker.apk`** automatically to your repository's **Latest Release**.
 
-## One-Time Owner Checklist
+### 3. Share or Wire Your Permanent HTTPS Link
+Your permanent direct download link is:
 
-### 1. Push this app to GitHub
-Sync or push the project to a GitHub repository.
-
-### 2. Generate a private Android signing keystore (on your computer)
-Run once locally (keep the keystore file and passwords **private** — never commit them to git):
-
-```bash
-keytool -genkey -v -keystore release.keystore -alias familytracker \
-  -keyalg RSA -keysize 2048 -validity 10000
-```
-
-Print the SHA-1 and SHA-256 fingerprints:
-
-```bash
-keytool -list -v -keystore release.keystore -alias familytracker
-```
-
-Encode the keystore to Base64 (for GitHub Secrets):
-- macOS/Linux: `base64 -i release.keystore | tr -d '\n'`
-- Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("release.keystore"))`
-
-### 3. Register the Android app in Firebase Console (for Google Sign-In)
-1. Open **Firebase Console → Project Settings → Your apps → Add app → Android**.
-2. Package name: `com.familytracker.app`
-3. Paste both your **SHA-1** and **SHA-256** fingerprints from Step 2.
-4. Download `google-services.json`, Base64-encode it, and save it as a GitHub Secret (`GOOGLE_SERVICES_JSON`).
-*(Email/Password sign-in also works once toggled ON under Authentication → Sign-in method.)*
-
-### 4. Add GitHub Actions Secrets
-In your GitHub repository → **Settings → Secrets and variables → Actions**, add:
-- `ANDROID_KEYSTORE_BASE64` — Base64 output from `release.keystore`
-- `ANDROID_KEYSTORE_PASSWORD` — keystore password
-- `ANDROID_KEY_ALIAS` — `familytracker`
-- `ANDROID_KEY_PASSWORD` — key password
-- `GOOGLE_SERVICES_JSON` — Base64 output from `google-services.json`
-- `VITE_GOOGLE_MAPS_API_KEY` — your Google Maps key for the native Live Map
-
-### 5. Tag a release to build & publish `family-tracker.apk`
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-GitHub Actions (`.github/workflows/build-android-apk.yml`) automatically:
-- Builds the production web bundle (`dist/`)
-- Generates the Capacitor Android project with Android 14/15 background location permissions
-- Compiles and signs `family-tracker.apk`
-- Attaches `family-tracker.apk` directly to the GitHub Release
-
-Your direct HTTPS download link will be:
-```
+```text
 https://github.com/<your-username>/<your-repo>/releases/latest/download/family-tracker.apk
 ```
 
-### 6. Activate the Download Android App button in the web app
-Set these environment variables in your web app environment and rebuild:
+Add that URL to **`VITE_ANDROID_APK_URL`** in your web app environment (or send it back in chat and it will be wired in for you), with optional metadata:
 
 ```env
 VITE_ANDROID_APK_URL="https://github.com/<your-username>/<your-repo>/releases/latest/download/family-tracker.apk"
 VITE_ANDROID_APK_VERSION="1.0.0"
-VITE_ANDROID_APK_SIZE="18 MB"
-VITE_ANDROID_APK_NOTES="Initial Android release with always-on background location tracking."
+VITE_ANDROID_APK_NOTES="Direct Android APK with always-on background location tracking."
 ```
 
-As soon as `VITE_ANDROID_APK_URL` is set to a valid `https://` URL, the **Download Android App (.apk)** button switches automatically from *Setup pending* to the live one-tap download link.
+> **First Build Note:** With zero secrets set, GitHub produces an installable **debug-signed** APK immediately. Use **Email/Password** sign-in (toggle ON in **Firebase Console → Authentication → Sign-in method**). Web and iPhone/iPad users continue using the web app and Safari *Add to Home Screen (PWA)*.
+
+---
+
+## Optional Later Upgrades (Add Secrets Anytime)
+
+In your GitHub repository → **Settings → Secrets and variables → Actions**, you can optionally add:
+
+| Secret | Purpose |
+| --- | --- |
+| `VITE_GOOGLE_MAPS_API_KEY` | Shows dark Google Maps tiles directly inside the APK (without it, coordinate cards and *Open in Maps* links still work). |
+| `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Switches future builds automatically to a **permanent release-signed APK** so updates install cleanly without uninstalling first. You can generate a keystore right from your phone using **GitHub Codespaces** (`Code → Codespaces`). |
+| `GOOGLE_SERVICES_JSON` | Base64-encoded Firebase Android config (`com.familytracker.app`) with your SHA-1/SHA-256 fingerprints — unlocks **native Google Sign-In** inside the APK automatically on the next build. |
 
 ---
 
 ## Family Member Install Steps (Android 10+)
 1. Open FAMILY TRACKER in Chrome on Android and tap **Download Android App (.apk)**.
-2. Tap the downloaded `.apk` and allow installs from your browser when prompted.
+2. Tap the downloaded file and allow installs from your browser when prompted.
 3. Open **FAMILY TRACKER**, sign in, turn on **Live Location Sharing**, and allow:
-   - **Notifications** (keeps the required Android foreground status bar indicator visible)
+   - **Notifications** (keeps the required Android foreground status notification visible)
    - **Location → Allow all the time**
-   - Optional: **Unrestricted battery** (recommended on Samsung, Xiaomi, Tecno, and Infinix phones so background updates aren't put to sleep)
+   - Optional: **Unrestricted battery** on Samsung, Xiaomi, Tecno, or Infinix devices
 
-## What about iPhone & iPad?
-Apple does not allow direct `.apk` sideloads. iPhone and iPad members continue using the **web app** and can install it via Safari → **Share → Add to Home Screen**, using **Keep Screen Awake (Trip Mode)** during active drives.
+## iPhone & iPad
+Apple does not allow direct `.apk` sideloading. iPhone and iPad members stay on the **web app** and tap Safari's **Share → Add to Home Screen**, using **Keep Screen Awake (Trip Mode)** during active drives.
