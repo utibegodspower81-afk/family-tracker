@@ -1,0 +1,37 @@
+<!--
+  Required Android 14/15 permissions and foreground service declaration for
+  FAMILY TRACKER direct APK builds with always-on background location tracking.
+
+  Applied automatically inside `.github/workflows/build-android-apk.yml` after
+  `npx cap add android`, or merge into `android/app/src/main/AndroidManifest.xml`
+  if building locally in Android Studio.
+-->
+<permissions-block>
+  <!-- Network access for real-time Firestore sync and Google Maps tiles -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+  <!-- Standard location permissions -->
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+  <!-- Always-on background location (Android 10+; requested sequentially after foreground) -->
+  <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+
+  <!-- Android 13+ runtime notification permission (required for visible tracking indicator) -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+  <!-- Android 14/15 foreground service declarations -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+
+  <!-- Keeps GPS service responsive without blocking OS power management -->
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+</permissions-block>
+
+<service-block>
+  <service
+    android:name="com.equimaps.capacitor_background_geolocation.BackgroundGeolocationService"
+    android:foregroundServiceType="location"
+    android:exported="false" />
+</service-block>

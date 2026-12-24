@@ -1,0 +1,6 @@
+{
+  "name": "FAMILY TRACKER",
+  "description": "Private family safety application for up to 10 approved members to voluntarily share real-time locations, coordinate SOS alerts, and manage privacy.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

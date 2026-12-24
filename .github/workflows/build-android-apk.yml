@@ -1,0 +1,160 @@
+name: Build Signed Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Version label (e.g. 1.0.0)'
+        required: false
+        default: '1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Build production web app bundle
+        env:
+          VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
+          VITE_ANDROID_APK_URL: ${{ secrets.VITE_ANDROID_APK_URL }}
+          VITE_ANDROID_APK_VERSION: ${{ github.event.inputs.release_version || github.ref_name }}
+        run: npm run build
+
+      - name: Install Capacitor Android tooling (build-time only)
+        run: |
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android \
+            @capacitor-community/background-geolocation \
+            @capacitor-firebase/authentication
+
+      - name: Generate native Android project and sync web bundle
+        run: |
+          rm -rf android
+          npx cap add android
+          npx cap sync android
+
+      - name: Copy Firebase Android config if supplied via secret
+        if: env.GOOGLE_SERVICES_JSON != ''
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          echo "$GOOGLE_SERVICES_JSON" | base64 --decode > android/app/google-services.json
+
+      - name: Inject Android 14/15 background location permissions
+        run: |
+          python3 - << 'PYEOF'
+          from pathlib import Path
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest_path.read_text(encoding="utf-8")
+
+          perms = [
+              "android.permission.ACCESS_FINE_LOCATION",
+              "android.permission.ACCESS_COARSE_LOCATION",
+              "android.permission.ACCESS_BACKGROUND_LOCATION",
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.FOREGROUND_SERVICE",
+              "android.permission.FOREGROUND_SERVICE_LOCATION",
+              "android.permission.WAKE_LOCK",
+          ]
+          missing_lines = [
+              f'    <uses-permission android:name="{p}" />'
+              for p in perms
+              if p not in text
+          ]
+          if missing_lines:
+              text = text.replace(
+                  "<application",
+                  "\n".join(missing_lines) + "\n\n    <application",
+                  1,
+              )
+
+          if "foregroundServiceType=\"location\"" not in text:
+              service_xml = (
+                  '        <service\n'
+                  '            android:name="com.equimaps.capacitor_background_geolocation.BackgroundGeolocationService"\n'
+                  '            android:foregroundServiceType="location"\n'
+                  '            android:exported="false" />\n'
+              )
+              text = text.replace("</application>", service_xml + "    </application>", 1)
+
+          manifest_path.write_text(text, encoding="utf-8")
+          PYEOF
+
+      - name: Configure release signing keystore
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
+          cat << 'EOF' >> android/app/build.gradle
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file("release.keystore")
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
+          }
+          EOF
+
+      - name: Compile Android APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x android/gradlew
+          if [ -f android/app/release.keystore ]; then
+            android/gradlew -p android assembleRelease
+            cp android/app/build/outputs/apk/release/app-release.apk family-tracker.apk
+          else
+            android/gradlew -p android assembleDebug
+            cp android/app/build/outputs/apk/debug/app-debug.apk family-tracker.apk
+          fi
+
+      - name: Publish signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: family-tracker-android-apk
+          path: family-tracker.apk
+
+      - name: Attach APK to GitHub Release on version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: family-tracker.apk
+          generate_release_notes: true

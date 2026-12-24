@@ -1,0 +1,821 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitive helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSha256(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidIsoOrEmpty(val) {
+      return val is string && val.size() <= 40;
+    }
+
+    function isValidLat(val) {
+      return val is number && val >= -90 && val <= 90;
+    }
+
+    function isValidLng(val) {
+      return val is number && val >= -180 && val <= 180;
+    }
+
+    function isValidAccuracy(val) {
+      return val is number && val >= 0 && val <= 100000;
+    }
+
+    function isMemberDocExists(familyId, uid) {
+      return exists(/databases/$(database)/documents/families/$(familyId)/members/$(uid));
+    }
+
+    function getMemberData(familyId, uid) {
+      return get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+    }
+
+    function getAfterMemberData(familyId, uid) {
+      return getAfter(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+    }
+
+    function isApprovedMember(familyId) {
+      return isSignedIn()
+        && isMemberDocExists(familyId, request.auth.uid)
+        && getMemberData(familyId, request.auth.uid).status == 'approved';
+    }
+
+    function isFamilyAdmin(familyId) {
+      return isApprovedMember(familyId)
+        && getMemberData(familyId, request.auth.uid).role == 'admin';
+    }
+
+    // Validation Blueprints (synchronized with firebase-blueprint.json v2)
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'activeFamilyId',
+          'pendingFamilyId',
+          'gpsIntervalSeconds',
+          'distanceThresholdMeters',
+          'browserNotificationsEnabled',
+          'notifyOnSos',
+          'notifyOnMembership',
+          'notifyOnSharingChange',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'activeFamilyId',
+          'pendingFamilyId',
+          'gpsIntervalSeconds',
+          'distanceThresholdMeters',
+          'browserNotificationsEnabled',
+          'notifyOnSos',
+          'notifyOnMembership',
+          'notifyOnSharingChange',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.activeFamilyId is string && data.activeFamilyId.size() <= 128
+        && data.pendingFamilyId is string && data.pendingFamilyId.size() <= 128
+        && (data.gpsIntervalSeconds in [15, 30, 60, 120])
+        && (data.distanceThresholdMeters in [0, 25, 50, 100])
+        && data.browserNotificationsEnabled is bool
+        && data.notifyOnSos is bool
+        && data.notifyOnMembership is bool
+        && data.notifyOnSharingChange is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFcmToken(data, tokenHash) {
+      return data.keys().hasAll(['tokenHash', 'token', 'platform', 'updatedAt'])
+        && data.keys().hasOnly(['tokenHash', 'token', 'platform', 'updatedAt'])
+        && isValidSha256(tokenHash)
+        && data.tokenHash == tokenHash
+        && data.token is string && data.token.size() >= 10 && data.token.size() <= 4096
+        && (data.platform in ['web', 'android', 'ios'])
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInviteHash(data, codeHash) {
+      return data.keys().hasAll([
+          'codeHash',
+          'familyId',
+          'familyName',
+          'createdByUid',
+          'active',
+          'expiresAt',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'codeHash',
+          'familyId',
+          'familyName',
+          'createdByUid',
+          'active',
+          'expiresAt',
+          'createdAt'
+        ])
+        && isValidSha256(codeHash)
+        && data.codeHash == codeHash
+        && isValidId(data.familyId)
+        && data.familyName is string && data.familyName.size() >= 1 && data.familyName.size() <= 80
+        && isValidId(data.createdByUid)
+        && data.active is bool
+        && data.expiresAt is timestamp
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFamily(data, familyId) {
+      return data.keys().hasAll([
+          'id',
+          'name',
+          'safetyNote',
+          'inviteCodeHash',
+          'creatorUid',
+          'approvedCount',
+          'activeSosCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'name',
+          'safetyNote',
+          'inviteCodeHash',
+          'creatorUid',
+          'approvedCount',
+          'activeSosCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && data.id == familyId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.safetyNote is string && data.safetyNote.size() <= 240
+        && isValidSha256(data.inviteCodeHash)
+        && isValidId(data.creatorUid)
+        && data.approvedCount is int && data.approvedCount >= 1 && data.approvedCount <= 10
+        && data.activeSosCount is int && data.activeSosCount >= 0 && data.activeSosCount <= 10
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, familyId, memberId) {
+      return data.keys().hasAll([
+          'uid',
+          'familyId',
+          'displayName',
+          'role',
+          'status',
+          'sharingState',
+          'sharingPrecision',
+          'pausedUntilIso',
+          'historyEnabled',
+          'historyRetentionDays',
+          'consentUpdatedAt',
+          'sosActive',
+          'hasLocation',
+          'lastLat',
+          'lastLng',
+          'lastAccuracyMeters',
+          'lastLocationAtIso',
+          'lastLocationSource',
+          'joinMessage',
+          'joinedAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'familyId',
+          'displayName',
+          'role',
+          'status',
+          'sharingState',
+          'sharingPrecision',
+          'pausedUntilIso',
+          'historyEnabled',
+          'historyRetentionDays',
+          'consentUpdatedAt',
+          'sosActive',
+          'hasLocation',
+          'lastLat',
+          'lastLng',
+          'lastAccuracyMeters',
+          'lastLocationAtIso',
+          'lastLocationSource',
+          'joinMessage',
+          'joinedAt',
+          'updatedAt'
+        ])
+        && data.uid is string && data.uid == memberId && isValidId(data.uid)
+        && data.familyId is string && data.familyId == familyId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (data.role in ['admin', 'member'])
+        && (data.status in ['pending', 'approved'])
+        && (data.sharingState in ['active', 'paused'])
+        && (data.sharingPrecision in ['exact', 'approximate'])
+        && isValidIsoOrEmpty(data.pausedUntilIso)
+        && data.historyEnabled is bool
+        && (data.historyRetentionDays in [1, 7, 30])
+        && data.consentUpdatedAt is timestamp
+        && data.sosActive is bool
+        && data.hasLocation is bool
+        && isValidLat(data.lastLat)
+        && isValidLng(data.lastLng)
+        && isValidAccuracy(data.lastAccuracyMeters)
+        && isValidIsoOrEmpty(data.lastLocationAtIso)
+        && (data.lastLocationSource in ['none', 'browser-gps'])
+        && (!data.hasLocation || data.lastLocationSource == 'browser-gps')
+        && data.joinMessage is string && data.joinMessage.size() <= 160
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLocationState(data, familyId, memberId) {
+      return data.keys().hasAll([
+          'uid',
+          'familyId',
+          'lat',
+          'lng',
+          'accuracyMeters',
+          'precision',
+          'source',
+          'recordedAtIso',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'familyId',
+          'lat',
+          'lng',
+          'accuracyMeters',
+          'precision',
+          'source',
+          'recordedAtIso',
+          'updatedAt'
+        ])
+        && data.uid == memberId && isValidId(data.uid)
+        && data.familyId == familyId
+        && isValidLat(data.lat)
+        && isValidLng(data.lng)
+        && isValidAccuracy(data.accuracyMeters)
+        && (data.precision in ['exact', 'approximate'])
+        && data.source == 'browser-gps'
+        && data.recordedAtIso is string && data.recordedAtIso.size() >= 1 && data.recordedAtIso.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLocationPoint(data, familyId, memberId) {
+      return data.keys().hasAll([
+          'uid',
+          'familyId',
+          'lat',
+          'lng',
+          'accuracyMeters',
+          'precision',
+          'source',
+          'recordedAtIso',
+          'expiresAt',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'familyId',
+          'lat',
+          'lng',
+          'accuracyMeters',
+          'precision',
+          'source',
+          'recordedAtIso',
+          'expiresAt',
+          'createdAt'
+        ])
+        && data.uid == memberId && isValidId(data.uid)
+        && data.familyId == familyId
+        && isValidLat(data.lat)
+        && isValidLng(data.lng)
+        && isValidAccuracy(data.accuracyMeters)
+        && (data.precision in ['exact', 'approximate'])
+        && data.source == 'browser-gps'
+        && data.recordedAtIso is string && data.recordedAtIso.size() >= 1 && data.recordedAtIso.size() <= 40
+        && data.expiresAt is timestamp
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSosAlert(data, familyId, alertId) {
+      return data.keys().hasAll([
+          'id',
+          'familyId',
+          'triggeredByUid',
+          'triggeredByName',
+          'note',
+          'status',
+          'locationAvailable',
+          'lat',
+          'lng',
+          'accuracyMeters',
+          'resolvedByUid',
+          'resolvedByName',
+          'resolvedAtIso',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'familyId',
+          'triggeredByUid',
+          'triggeredByName',
+          'note',
+          'status',
+          'locationAvailable',
+          'lat',
+          'lng',
+          'accuracyMeters',
+          'resolvedByUid',
+          'resolvedByName',
+          'resolvedAtIso',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id == alertId && isValidId(data.id)
+        && data.familyId == familyId
+        && isValidId(data.triggeredByUid)
+        && data.triggeredByName is string && data.triggeredByName.size() >= 1 && data.triggeredByName.size() <= 80
+        && data.note is string && data.note.size() <= 280
+        && (data.status in ['active', 'resolved'])
+        && data.locationAvailable is bool
+        && isValidLat(data.lat)
+        && isValidLng(data.lng)
+        && isValidAccuracy(data.accuracyMeters)
+        && data.resolvedByUid is string && data.resolvedByUid.size() <= 128
+        && data.resolvedByName is string && data.resolvedByName.size() <= 80
+        && isValidIsoOrEmpty(data.resolvedAtIso)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, familyId, notificationId) {
+      return data.keys().hasAll([
+          'id',
+          'familyId',
+          'type',
+          'actorUid',
+          'actorName',
+          'title',
+          'body',
+          'severity',
+          'readByUids',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'familyId',
+          'type',
+          'actorUid',
+          'actorName',
+          'title',
+          'body',
+          'severity',
+          'readByUids',
+          'createdAt'
+        ])
+        && data.id == notificationId && isValidId(data.id)
+        && data.familyId == familyId
+        && (data.type in [
+          'sos_triggered',
+          'sos_resolved',
+          'member_joined',
+          'member_approved',
+          'member_removed',
+          'sharing_active',
+          'sharing_paused'
+        ])
+        && isValidId(data.actorUid)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.body is string && data.body.size() <= 280
+        && (data.severity in ['emergency', 'warning', 'info'])
+        && data.readByUids is list && data.readByUids.size() <= 10
+        && (data.readByUids.size() == 0 || data.readByUids[0] is string)
+        && data.createdAt is timestamp;
+    }
+
+    // 1. Private User Profile (Strict Owner Isolation)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && request.auth.uid == userId
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'email',
+          'activeFamilyId',
+          'pendingFamilyId',
+          'gpsIntervalSeconds',
+          'distanceThresholdMeters',
+          'browserNotificationsEnabled',
+          'notifyOnSos',
+          'notifyOnMembership',
+          'notifyOnSharingChange',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+
+      // 1b. Owner-Isolated FCM Tokens (Hashed doc ID)
+      match /fcmTokens/{tokenHash} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidSha256(tokenHash) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow create, update: if isVerified()
+          && isValidId(userId)
+          && isValidSha256(tokenHash)
+          && request.auth.uid == userId
+          && isValidFcmToken(incoming(), tokenHash)
+          && incoming().updatedAt == request.time;
+        allow delete: if isVerified() && isValidId(userId) && isValidSha256(tokenHash) && request.auth.uid == userId;
+      }
+    }
+
+    // Legacy plaintext /invites collection explicitly locked down
+    match /invites/{legacyCode} {
+      allow read, write: if false;
+    }
+
+    // 2. SHA-256 Hashed Invite Lookup (No Plaintext Codes, No List Enumeration)
+    match /inviteHashes/{codeHash} {
+      allow get: if isVerified() && isValidSha256(codeHash);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidInviteHash(incoming(), codeHash)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().expiresAt > request.time
+        && incoming().expiresAt <= request.time + duration.value(30, 'd')
+        && (
+          isFamilyAdmin(incoming().familyId)
+          || getAfter(/databases/$(database)/documents/families/$(incoming().familyId)).data.creatorUid == request.auth.uid
+        );
+      allow update: if isVerified()
+        && isValidInviteHash(incoming(), codeHash)
+        && incoming().familyId == existing().familyId
+        && incoming().codeHash == existing().codeHash
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && isFamilyAdmin(existing().familyId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'familyName', 'expiresAt'])
+        && incoming().expiresAt <= request.time + duration.value(30, 'd');
+      allow delete: if isVerified()
+        && isValidSha256(codeHash)
+        && isFamilyAdmin(existing().familyId);
+    }
+
+    // 3. Family Master Gate (Capped at 10 Approved Members, No Plaintext Invite Code)
+    match /families/{familyId} {
+      allow get: if isSignedIn()
+        && isValidId(familyId)
+        && isMemberDocExists(familyId, request.auth.uid);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(familyId)
+        && isValidFamily(incoming(), familyId)
+        && incoming().creatorUid == request.auth.uid
+        && incoming().approvedCount == 1
+        && incoming().activeSosCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid));
+      allow update: if isVerified()
+        && isValidId(familyId)
+        && isValidFamily(incoming(), familyId)
+        && incoming().id == existing().id
+        && incoming().creatorUid == existing().creatorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Admin updates family metadata / hashed invite reference (or one-way strips legacy plaintext inviteCode)
+          (isFamilyAdmin(familyId)
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'safetyNote', 'inviteCodeHash', 'updatedAt'])
+              || ('inviteCode' in existing()
+                && !('inviteCode' in incoming())
+                && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'safetyNote', 'inviteCode', 'inviteCodeHash', 'updatedAt']))
+            ))
+          // Action: Admin approves a pending member (enforces <= 10 cap)
+          || (isFamilyAdmin(familyId)
+            && incoming().approvedCount == existing().approvedCount + 1
+            && incoming().approvedCount <= 10
+            && incoming().diff(existing()).affectedKeys().hasOnly(['approvedCount', 'updatedAt']))
+          // Action: Admin removes member OR approved member atomically leaves
+          || ((isFamilyAdmin(familyId)
+              || (isApprovedMember(familyId)
+                && !existsAfter(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid))))
+            && incoming().approvedCount == existing().approvedCount - 1
+            && incoming().approvedCount >= 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['approvedCount', 'updatedAt']))
+          // Action: Approved member triggers or resolves SOS
+          || (isApprovedMember(familyId)
+            && (incoming().activeSosCount == existing().activeSosCount + 1
+              || incoming().activeSosCount == existing().activeSosCount - 1)
+            && incoming().activeSosCount >= 0
+            && incoming().activeSosCount <= 10
+            && incoming().diff(existing()).affectedKeys().hasOnly(['activeSosCount', 'updatedAt']))
+        );
+      allow delete: if false;
+
+      // Immutable Audit Logs (Admin Read, Server/Functions Write Only)
+      match /auditLogs/{logId} {
+        allow get, list: if isSignedIn() && isFamilyAdmin(familyId);
+        allow create, update, delete: if false;
+      }
+
+      // 4. Family Members Subcollection (Consent + Retention Enforced)
+      match /members/{memberId} {
+        allow get: if isSignedIn()
+          && isValidId(familyId)
+          && isValidId(memberId)
+          && (memberId == request.auth.uid || isApprovedMember(familyId));
+        allow list: if isSignedIn() && isApprovedMember(familyId);
+        allow create: if isVerified()
+          && isValidId(familyId)
+          && isValidId(memberId)
+          && isValidMember(incoming(), familyId, memberId)
+          && memberId == request.auth.uid
+          && incoming().joinedAt == request.time
+          && incoming().consentUpdatedAt == request.time
+          && incoming().updatedAt == request.time
+          && incoming().sharingState == 'paused'
+          && incoming().sosActive == false
+          && incoming().hasLocation == false
+          && incoming().lastLocationSource == 'none'
+          && (
+            // Action A: Creator bootstrapping initial admin record
+            (incoming().role == 'admin'
+              && incoming().status == 'approved'
+              && getAfter(/databases/$(database)/documents/families/$(familyId)).data.creatorUid == request.auth.uid)
+            // Action B: User submitting a pending join request
+            || (incoming().role == 'member'
+              && incoming().status == 'pending'
+              && exists(/databases/$(database)/documents/families/$(familyId)))
+          );
+        allow update: if isVerified()
+          && isValidId(familyId)
+          && isValidId(memberId)
+          && isValidMember(incoming(), familyId, memberId)
+          && incoming().uid == existing().uid
+          && incoming().familyId == existing().familyId
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action A1: Approved member updates own profile, consent, or retention flags (no GPS change)
+            (memberId == request.auth.uid
+              && existing().status == 'approved'
+              && incoming().status == 'approved'
+              && incoming().role == existing().role
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName',
+                'sharingState',
+                'sharingPrecision',
+                'pausedUntilIso',
+                'historyEnabled',
+                'historyRetentionDays',
+                'consentUpdatedAt',
+                'sosActive',
+                'updatedAt'
+              ]))
+            // Action A2: Approved member clears own stored location snapshot (privacy erase)
+            || (memberId == request.auth.uid
+              && existing().status == 'approved'
+              && incoming().hasLocation == false
+              && incoming().lastLocationSource == 'none'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'hasLocation',
+                'lastLat',
+                'lastLng',
+                'lastAccuracyMeters',
+                'lastLocationAtIso',
+                'lastLocationSource',
+                'updatedAt'
+              ]))
+            // Action A3: Approved member updates own GPS fix ONLY when sharing active OR SOS active (consent gate!)
+            || (memberId == request.auth.uid
+              && existing().status == 'approved'
+              && (incoming().sharingState == 'active' || incoming().sosActive == true)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'sosActive',
+                'hasLocation',
+                'lastLat',
+                'lastLng',
+                'lastAccuracyMeters',
+                'lastLocationAtIso',
+                'lastLocationSource',
+                'updatedAt'
+              ]))
+            // Action B: Pending member updates own display name / join note
+            || (memberId == request.auth.uid
+              && existing().status == 'pending'
+              && incoming().status == 'pending'
+              && incoming().role == 'member'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName',
+                'joinMessage',
+                'updatedAt'
+              ]))
+            // Action C: Admin approves a pending member (enforces atomic approvedCount + 1 <= 10)
+            || (isFamilyAdmin(familyId)
+              && existing().status == 'pending'
+              && incoming().status == 'approved'
+              && incoming().role == 'member'
+              && getAfter(/databases/$(database)/documents/families/$(familyId)).data.approvedCount <= 10
+              && getAfter(/databases/$(database)/documents/families/$(familyId)).data.approvedCount == get(/databases/$(database)/documents/families/$(familyId)).data.approvedCount + 1
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+            // Action D: Admin changes another member's role
+            || (isFamilyAdmin(familyId)
+              && memberId != request.auth.uid
+              && existing().status == 'approved'
+              && incoming().status == 'approved'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']))
+            // Action E: Admin resolves another member's active SOS flag
+            || (isFamilyAdmin(familyId)
+              && existing().status == 'approved'
+              && existing().sosActive == true
+              && incoming().sosActive == false
+              && incoming().diff(existing()).affectedKeys().hasOnly(['sosActive', 'updatedAt']))
+          );
+        allow delete: if isVerified()
+          && isValidId(familyId)
+          && isValidId(memberId)
+          && (
+            (memberId == request.auth.uid)
+            || (isFamilyAdmin(familyId) && memberId != request.auth.uid)
+          );
+
+        // 4b. Isolated Current Location Document (Owner Write + Consent Gate)
+        match /state/{stateId} {
+          allow get: if isSignedIn()
+            && isValidId(familyId)
+            && isValidId(memberId)
+            && stateId == 'current'
+            && isApprovedMember(familyId);
+          allow list: if false;
+          allow create, update: if isVerified()
+            && isValidId(familyId)
+            && isValidId(memberId)
+            && stateId == 'current'
+            && memberId == request.auth.uid
+            && isApprovedMember(familyId)
+            && isValidLocationState(incoming(), familyId, memberId)
+            && incoming().updatedAt == request.time
+            && (
+              getAfterMemberData(familyId, memberId).sharingState == 'active'
+              || getAfterMemberData(familyId, memberId).sosActive == true
+            );
+          allow delete: if isVerified()
+            && isValidId(familyId)
+            && isValidId(memberId)
+            && stateId == 'current'
+            && memberId == request.auth.uid;
+        }
+
+        // 5. Optional Location History Subcollection (Consent + Retention TTL Enforced)
+        match /history/{pointId} {
+          allow get: if isSignedIn()
+            && isValidId(familyId)
+            && isValidId(memberId)
+            && isValidId(pointId)
+            && isApprovedMember(familyId);
+          allow list: if isSignedIn() && isApprovedMember(familyId);
+          allow create: if isVerified()
+            && isValidId(familyId)
+            && isValidId(memberId)
+            && isValidId(pointId)
+            && memberId == request.auth.uid
+            && isApprovedMember(familyId)
+            && isValidLocationPoint(incoming(), familyId, memberId)
+            && incoming().createdAt == request.time
+            && incoming().expiresAt > request.time
+            && incoming().expiresAt <= request.time + duration.value(30, 'd')
+            && getMemberData(familyId, memberId).sharingState == 'active'
+            && getMemberData(familyId, memberId).historyEnabled == true;
+          allow update: if false;
+          allow delete: if isVerified()
+            && isValidId(familyId)
+            && isValidId(memberId)
+            && isValidId(pointId)
+            && memberId == request.auth.uid;
+        }
+      }
+
+      // 6. SOS Alerts Subcollection (Terminal State Locking)
+      match /sosAlerts/{alertId} {
+        allow get: if isSignedIn()
+          && isValidId(familyId)
+          && isValidId(alertId)
+          && isApprovedMember(familyId);
+        allow list: if isSignedIn() && isApprovedMember(familyId);
+        allow create: if isVerified()
+          && isValidId(familyId)
+          && isValidId(alertId)
+          && isApprovedMember(familyId)
+          && isValidSosAlert(incoming(), familyId, alertId)
+          && incoming().triggeredByUid == request.auth.uid
+          && incoming().status == 'active'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified()
+          && isValidId(familyId)
+          && isValidId(alertId)
+          && isValidSosAlert(incoming(), familyId, alertId)
+          && isApprovedMember(familyId)
+          && existing().status == 'active'
+          && incoming().status == 'resolved'
+          && incoming().id == existing().id
+          && incoming().familyId == existing().familyId
+          && incoming().triggeredByUid == existing().triggeredByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (existing().triggeredByUid == request.auth.uid || isFamilyAdmin(familyId))
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status',
+            'resolvedByUid',
+            'resolvedByName',
+            'resolvedAtIso',
+            'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      // 7. Family Notifications Feed
+      match /notifications/{notificationId} {
+        allow get: if isSignedIn()
+          && isValidId(familyId)
+          && isValidId(notificationId)
+          && isApprovedMember(familyId);
+        allow list: if isSignedIn() && isApprovedMember(familyId);
+        allow create: if isVerified()
+          && isValidId(familyId)
+          && isValidId(notificationId)
+          && isValidNotification(incoming(), familyId, notificationId)
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && (
+            isApprovedMember(familyId)
+            || (incoming().type == 'member_joined'
+              && incoming().readByUids.size() == 0
+              && existsAfter(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid))
+              && getAfterMemberData(familyId, request.auth.uid).status == 'pending')
+          );
+        allow update: if isVerified()
+          && isValidId(familyId)
+          && isValidId(notificationId)
+          && isValidNotification(incoming(), familyId, notificationId)
+          && isApprovedMember(familyId)
+          && incoming().id == existing().id
+          && incoming().familyId == existing().familyId
+          && incoming().actorUid == existing().actorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['readByUids']);
+        allow delete: if false;
+      }
+    }
+  }
+}

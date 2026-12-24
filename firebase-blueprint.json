@@ -1,0 +1,660 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and personal tracking/notification preferences isolated to the owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254,
+          "format": "email"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "activeFamilyId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "pendingFamilyId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "gpsIntervalSeconds": {
+          "type": "number",
+          "enum": [15, 30, 60, 120]
+        },
+        "distanceThresholdMeters": {
+          "type": "number",
+          "enum": [0, 25, 50, 100]
+        },
+        "browserNotificationsEnabled": {
+          "type": "boolean"
+        },
+        "notifyOnSos": {
+          "type": "boolean"
+        },
+        "notifyOnMembership": {
+          "type": "boolean"
+        },
+        "notifyOnSharingChange": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "activeFamilyId",
+        "pendingFamilyId",
+        "gpsIntervalSeconds",
+        "distanceThresholdMeters",
+        "browserNotificationsEnabled",
+        "notifyOnSos",
+        "notifyOnMembership",
+        "notifyOnSharingChange",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FcmToken": {
+      "title": "FcmToken",
+      "description": "Device Firebase Cloud Messaging registration token stored strictly under the owning user.",
+      "type": "object",
+      "properties": {
+        "tokenHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "token": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 4096
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["web", "android", "ios"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["tokenHash", "token", "platform", "updatedAt"]
+    },
+    "InviteHash": {
+      "title": "InviteHash",
+      "description": "SHA-256 hashed invitation lookup document preventing plaintext invite storage and list enumeration.",
+      "type": "object",
+      "properties": {
+        "codeHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "familyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "familyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "codeHash",
+        "familyId",
+        "familyName",
+        "createdByUid",
+        "active",
+        "expiresAt",
+        "createdAt"
+      ]
+    },
+    "Family": {
+      "title": "Family",
+      "description": "Private family circle capped at 10 approved members; stores only the hashed invite reference.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "safetyNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "inviteCodeHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "creatorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "approvedCount": {
+          "type": "number"
+        },
+        "activeSosCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "safetyNote",
+        "inviteCodeHash",
+        "creatorUid",
+        "approvedCount",
+        "activeSosCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FamilyMember": {
+      "title": "FamilyMember",
+      "description": "A family member record containing role, approval state, voluntary sharing consent, and history retention preferences (no PII email).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "familyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "member"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved"]
+        },
+        "sharingState": {
+          "type": "string",
+          "enum": ["active", "paused"]
+        },
+        "sharingPrecision": {
+          "type": "string",
+          "enum": ["exact", "approximate"]
+        },
+        "pausedUntilIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "historyEnabled": {
+          "type": "boolean"
+        },
+        "historyRetentionDays": {
+          "type": "number",
+          "enum": [1, 7, 30]
+        },
+        "consentUpdatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "sosActive": {
+          "type": "boolean"
+        },
+        "hasLocation": {
+          "type": "boolean"
+        },
+        "lastLat": {
+          "type": "number"
+        },
+        "lastLng": {
+          "type": "number"
+        },
+        "lastAccuracyMeters": {
+          "type": "number"
+        },
+        "lastLocationAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "lastLocationSource": {
+          "type": "string",
+          "enum": ["none", "browser-gps"]
+        },
+        "joinMessage": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "familyId",
+        "displayName",
+        "role",
+        "status",
+        "sharingState",
+        "sharingPrecision",
+        "pausedUntilIso",
+        "historyEnabled",
+        "historyRetentionDays",
+        "consentUpdatedAt",
+        "sosActive",
+        "hasLocation",
+        "lastLat",
+        "lastLng",
+        "lastAccuracyMeters",
+        "lastLocationAtIso",
+        "lastLocationSource",
+        "joinMessage",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "MemberLocationState": {
+      "title": "MemberLocationState",
+      "description": "Compact isolated current-location document gated strictly by owner identity and active sharing/SOS consent.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "familyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracyMeters": { "type": "number" },
+        "precision": {
+          "type": "string",
+          "enum": ["exact", "approximate"]
+        },
+        "source": {
+          "type": "string",
+          "enum": ["browser-gps"]
+        },
+        "recordedAtIso": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "familyId",
+        "lat",
+        "lng",
+        "accuracyMeters",
+        "precision",
+        "source",
+        "recordedAtIso",
+        "updatedAt"
+      ]
+    },
+    "LocationPoint": {
+      "title": "LocationPoint",
+      "description": "Opted-in real GPS breadcrumb with TTL expiresAt field bounded to <= 30 days.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "familyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracyMeters": { "type": "number" },
+        "precision": {
+          "type": "string",
+          "enum": ["exact", "approximate"]
+        },
+        "source": {
+          "type": "string",
+          "enum": ["browser-gps"]
+        },
+        "recordedAtIso": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "familyId",
+        "lat",
+        "lng",
+        "accuracyMeters",
+        "precision",
+        "source",
+        "recordedAtIso",
+        "expiresAt",
+        "createdAt"
+      ]
+    },
+    "SosAlert": {
+      "title": "SosAlert",
+      "description": "Emergency SOS event triggered by an approved member with real GPS coordinates if available.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "familyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "triggeredByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "triggeredByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "resolved"]
+        },
+        "locationAvailable": { "type": "boolean" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracyMeters": { "type": "number" },
+        "resolvedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "resolvedByName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "resolvedAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "familyId",
+        "triggeredByUid",
+        "triggeredByName",
+        "note",
+        "status",
+        "locationAvailable",
+        "lat",
+        "lng",
+        "accuracyMeters",
+        "resolvedByUid",
+        "resolvedByName",
+        "resolvedAtIso",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FamilyNotification": {
+      "title": "FamilyNotification",
+      "description": "Family activity and alert feed entry supporting SOS, membership, and sharing updates.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "familyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "sos_triggered",
+            "sos_resolved",
+            "member_joined",
+            "member_approved",
+            "member_removed",
+            "sharing_active",
+            "sharing_paused"
+          ]
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["emergency", "warning", "info"]
+        },
+        "readByUids": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "familyId",
+        "type",
+        "actorUid",
+        "actorName",
+        "title",
+        "body",
+        "severity",
+        "readByUids",
+        "createdAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable safety audit record reserved for Cloud Functions writes after Blaze upgrade.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "targetUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "action", "actorUid", "targetUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile and notification/GPS throttle preferences."
+    },
+    "/users/{userId}/fcmTokens/{tokenHash}": {
+      "schema": { "$ref": "#/entities/FcmToken" },
+      "description": "Owner-isolated Firebase Cloud Messaging tokens keyed by SHA-256 hash."
+    },
+    "/inviteHashes/{codeHash}": {
+      "schema": { "$ref": "#/entities/InviteHash" },
+      "description": "SHA-256 hashed invite lookup records (no plaintext codes, no list access)."
+    },
+    "/families/{familyId}": {
+      "schema": { "$ref": "#/entities/Family" },
+      "description": "Private family circle master document capped at 10 approved members."
+    },
+    "/families/{familyId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/FamilyMember" },
+      "description": "Approved and pending members of a family circle with explicit consent and retention settings."
+    },
+    "/families/{familyId}/members/{memberId}/state/current": {
+      "schema": { "$ref": "#/entities/MemberLocationState" },
+      "description": "Compact isolated live location state gated by owner identity and active consent/SOS."
+    },
+    "/families/{familyId}/members/{memberId}/history/{pointId}": {
+      "schema": { "$ref": "#/entities/LocationPoint" },
+      "description": "Append-only real GPS location breadcrumbs gated by historyEnabled consent and TTL expiresAt."
+    },
+    "/families/{familyId}/sosAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/SosAlert" },
+      "description": "Emergency SOS events with terminal state locking."
+    },
+    "/families/{familyId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/FamilyNotification" },
+      "description": "Real-time activity and safety alerts for approved family members."
+    },
+    "/families/{familyId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Admin-readable immutable safety logs (server-write only once Cloud Functions are deployed)."
+    }
+  }
+}
